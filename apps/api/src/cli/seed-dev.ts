@@ -2,7 +2,7 @@ import { createDeps } from '../app.js';
 import { loadConfig } from '../config.js';
 
 /**
- * YALNIZCA GELİŞTİRME/TEST: simülatör su idaresi, simülatör ödeme sağlayıcısı ve ÖRNEK ücret tarifesi oluşturur.
+ * YALNIZCA GELİŞTİRME/TEST: simülatör su idaresi, simülatör ödeme sağlayıcısı ÖRNEK tutar limitleri ve TEST üyelik paketi oluşturur.
  * Tüm kayıtlar "TEST"/"SİMÜLATÖR" olarak etiketlenir. Üretimde çalışmayı reddeder.
  */
 const config = loadConfig();
@@ -37,10 +37,17 @@ if (!hasFee) {
   for (const t of ['TOPUP', 'BILL_PAYMENT']) {
     await db.query(
       `INSERT INTO fee_schedules (transaction_type, fee_type, fixed_fee_minor, user_facing_description, is_sample, effective_from)
-       VALUES ($1,'FIXED',150,'Örnek hizmet bedeli: işlem başına 1,50 TL',true, now() - interval '1 minute')`,
+       VALUES ($1,'NONE',0,'Hizmet bedeli yok — ödemenin tamamı su idaresine aktarılır',true, now() - interval '1 minute')`,
       [t],
     );
   }
 }
+await db.query('UPDATE payment_providers SET merchant_utility_id = $2 WHERE id = $1', [p.id, u.id]);
+// Üyelik: mağaza simülatörü + örnek TEST paketi (gerçek fiyat değildir; süper yönetici panelden değiştirir)
+await db.query(`UPDATE store_billing_configs SET adapter_code = 'SANDBOX', package_name = 'com.example.suodeme' WHERE store = 'GOOGLE_PLAY' AND adapter_code = 'NONE'`);
+await db.query(
+  `INSERT INTO membership_plans (code, name, description, period_months, price_minor, google_play_product_id, google_play_base_plan_id, is_active)
+   VALUES ('test-aylik','TEST — Aylık paket','Örnek paket (gerçek fiyat değildir)',1,4999,'uyelik','aylik',true) ON CONFLICT (code) DO NOTHING`,
+);
 console.log('Geliştirme simülatör verisi hazır. Abone numarası örnekleri: TEST-10001 (başarılı), TEST-10007 (belirsiz), TEST-10008 (red), TEST-10009 (bulunamadı), TEST-10000 (borç yok).');
 await db.end();

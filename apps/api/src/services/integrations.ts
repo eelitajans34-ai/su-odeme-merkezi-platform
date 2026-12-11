@@ -10,7 +10,7 @@ export type Mode = 'TEST' | 'LIVE';
 
 export interface PaymentRuntime {
   mode: Mode;
-  provider: { id: string; code: string; display_name: string; adapter_code: string } | null;
+  provider: { id: string; code: string; display_name: string; adapter_code: string; merchant_utility_id: string | null } | null;
   config: any | null;
   adapter: PaymentProviderAdapter;
   ctx: ProviderContext;
@@ -48,7 +48,7 @@ export class IntegrationService {
     let provider = null;
     let config = null;
     if (state.activeProviderId) {
-      provider = (await db.query('SELECT id, code, display_name, adapter_code FROM payment_providers WHERE id = $1', [state.activeProviderId])).rows[0] ?? null;
+      provider = (await db.query('SELECT id, code, display_name, adapter_code, merchant_utility_id FROM payment_providers WHERE id = $1', [state.activeProviderId])).rows[0] ?? null;
       config = (await db.query('SELECT * FROM payment_provider_configs WHERE provider_id = $1 AND environment = $2', [state.activeProviderId, mode])).rows[0] ?? null;
     }
     const adapter = this.registry.getPayment(provider?.adapter_code);
@@ -66,7 +66,7 @@ export class IntegrationService {
 
   /** Belirli bir sağlayıcı için çalışma zamanı (webhook doğrulaması aktif olmayan sağlayıcı için de çalışmalı). */
   async paymentRuntimeForProvider(db: DbClient, providerId: string, mode: Mode): Promise<PaymentRuntime | null> {
-    const provider = (await db.query('SELECT id, code, display_name, adapter_code FROM payment_providers WHERE id = $1', [providerId])).rows[0];
+    const provider = (await db.query('SELECT id, code, display_name, adapter_code, merchant_utility_id FROM payment_providers WHERE id = $1', [providerId])).rows[0];
     if (!provider) return null;
     const config = (await db.query('SELECT * FROM payment_provider_configs WHERE provider_id = $1 AND environment = $2', [providerId, mode])).rows[0] ?? null;
     return {
@@ -132,6 +132,10 @@ export class IntegrationService {
           isSimulator = true;
           if (mode === 'LIVE') reasons.push('Simülatör adaptörü canlı modda kullanılamaz.');
         }
+        // Doğrudan tahsilat: para aracı hesaba değil, işlemin yapıldığı su idaresinin kendi tahsilat hesabına gitmelidir
+        if (utilityId && !p.adapter.isSimulator && p.provider.merchant_utility_id !== utilityId) {
+          reasons.push('Tahsilat hesabı (sanal POS) bu su idaresine ait olarak tanımlanmadı; ödeme doğrudan idareye aktarılamaz.');
+        }
       }
     }
 
@@ -176,9 +180,19 @@ export class IntegrationService {
       const c = await db.query('SELECT live_approval_status FROM payment_provider_contracts WHERE provider_id = $1', [state.activeProviderId]);
       if (c.rows[0]?.live_approval_status !== 'APPROVED') reasons.push('Ödeme kuruluşu canlı kullanım onayı yok.');
     }
-    const fee = await db.query(`SELECT bool_or(is_sample) AS sample, count(*) AS n FROM (
-        SELECT DISTINCT ON (transaction_type) is_sample FROM fee_schedules WHERE effective_from <= now() ORDER BY transaction_type, effective_from DESC) t`);
-    if (Number(fee.rows[0].n) < 2 || fee.rows[0].sample) reasons.push('Ücret tarifeleri sözleşmeye dayalı olarak tanımlanmadı (örnek tarife canlıda kullanılamaz).');
+    // Doğrudan tahsilat modeli: yürürlükteki tarifelerde hizmet bedeli olmamalı (eski kayıtlar için koruma)
+    const fee = await db.query(`SELECT count(*) AS n FROM (
+        SELECT DISTINCT ON (transaction_type) fee_type FROM fee_schedules WHERE effective_from <= now() ORDER BY transaction_type, effective_from DESC) t WHERE fee_type <> 'NONE'`);
+    if (Number(fee.rows[0].n) > 0) reasons.push('Yürürlükteki tarifede hizmet bedeli var; doğrudan tahsilat modelinde komisyon alınamaz.');
+    if (state.activeProviderId) {
+      const m = await db.query('SELECT merchant_utility_id FROM payment_providers WHERE id = $1', [state.activeProviderId]);
+      if (!m.rows[0]?.merchant_utility_id) reasons.push('Etkin tahsilat hesabının hangi su idaresine ait olduğu tanımlanmadı.');
+    }
+    const store = (await db.query(`SELECT adapter_code, last_connection_test_ok FROM store_billing_configs WHERE store = 'GOOGLE_PLAY'`)).rows[0];
+    if (!store || store.adapter_code !== 'GOOGLE_PLAY') reasons.push('Üyelik satışı için Google Play faturalandırması seçilmedi.');
+    else if (store.last_connection_test_ok !== true) reasons.push('Google Play bağlantı testi başarılı değil.');
+    const plans = await db.query('SELECT count(*) AS n FROM membership_plans WHERE is_active');
+    if (Number(plans.rows[0].n) === 0) reasons.push('Satışa açık üyelik paketi tanımlanmadı.');
     return reasons;
   }
 

@@ -4,7 +4,7 @@ import { Loading, Msg, StatusBadge, TestBadge, useAction, useLoad } from '../../
 import { AdminError, ModeBadge, SecretMeta } from './common';
 
 const TABS = [
-  ['A', 'Genel Bakış'], ['B', 'Sağlayıcı Yapılandırması'], ['C', 'Sözleşme Bilgileri'], ['D', 'Komisyon ve Ücretler'],
+  ['A', 'Genel Bakış'], ['B', 'Sağlayıcı Yapılandırması'], ['C', 'Sözleşme Bilgileri'], ['D', 'İşlem Limitleri'],
   ['E', 'İşlem Takibi'], ['F', 'İade ve İnceleme'], ['G', 'Mutabakat'], ['H', 'Güvenli Bağlantı'],
 ] as const;
 
@@ -73,6 +73,13 @@ function Providers() {
           <div className="card" key={x.id}>
             <div className="row"><h2 style={{ margin: 0, flex: 1 }}>{x.displayName}</h2>{x.isActive ? <span className="badge ok">Etkin sağlayıcı</span> : <button className="secondary" onClick={async () => { await a.run(() => api(`/api/admin/payment-service/providers/${x.id}/activate`, { method: 'POST' }), 'Etkin sağlayıcı değişti.'); p.reload(); }}>Etkinleştir</button>}</div>
             <p className="muted">Kod: {x.code} · Adaptör: {x.adapterCode}{x.adapterCode === 'NONE' && ' (Yetkilendirme bekleniyor — sağlayıcı dokümanı olmadan entegrasyon kodu yazılmaz)'}</p>
+            <div className="row">
+              <label htmlFor={`mu-${x.id}`} style={{ margin: 0 }}>Tahsilat hesabının sahibi (ödemeler doğrudan bu idareye gider):</label>
+              <select id={`mu-${x.id}`} style={{ maxWidth: 320 }} value={x.merchantUtilityId ?? ''} onChange={async (e) => { await a.run(() => api(`/api/admin/payment-service/providers/${x.id}/merchant-utility`, { method: 'PUT', body: { merchantUtilityId: e.target.value || null } }), 'Tahsilat hesabı sahibi kaydedildi.'); p.reload(); }}>
+                <option value="">— Seçilmedi —</option>
+                {p.data?.utilities?.map((u: any) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+              </select>
+            </div>
             {(['TEST', 'LIVE'] as const).map((env) => {
               const c = x[env.toLowerCase()];
               return (
@@ -185,10 +192,10 @@ function Contract() {
 function Fees() {
   const fees = useLoad<any[]>('/api/admin/payment-service/fees');
   const a = useAction();
-  const [f, setF] = useState({ transactionType: 'TOPUP', feeType: 'FIXED', fixedFeeMinor: '0', percentBps: '0', minFeeMinor: '0', maxFeeMinor: '', minAmountMinor: '100', maxAmountMinor: '500000', userFacingDescription: '', isSample: true, effectiveFrom: '' });
+  const [f, setF] = useState({ transactionType: 'TOPUP', feeType: 'NONE', fixedFeeMinor: '0', percentBps: '0', minFeeMinor: '0', maxFeeMinor: '', minAmountMinor: '100', maxAmountMinor: '500000', userFacingDescription: '', isSample: true, effectiveFrom: '' });
   return (
     <>
-      <div className="alert warn">Gerçek sözleşme bilgileri girilene kadar tarifeler "örnek/test" olarak işaretlenir ve canlı işlemlerde kullanılamaz.</div>
+      <div className="alert warn">Doğrudan tahsilat modeli: kullanıcıdan hizmet bedeli veya komisyon alınmaz, ödemenin tamamı su idaresine gider. Tarifeler yalnızca işlem tutarı sınırlarını belirler.</div>
       <AdminError error={a.error ?? fees.error} onVerified={fees.reload} /><Msg message={a.message} />
       <div className="card table-wrap"><table>
         <thead><tr><th>Tür</th><th>Ücret</th><th>Tutar aralığı</th><th>Açıklama</th><th>Yürürlük</th><th>Oluşturan</th></tr></thead>
@@ -203,8 +210,7 @@ function Fees() {
         <form onSubmit={async (e) => { e.preventDefault(); const n = (s: string) => Number(s);
           if (await a.run(() => api('/api/admin/payment-service/fees', { body: { transactionType: f.transactionType, feeType: f.feeType, fixedFeeMinor: n(f.fixedFeeMinor), percentBps: n(f.percentBps), minFeeMinor: n(f.minFeeMinor), maxFeeMinor: f.maxFeeMinor ? n(f.maxFeeMinor) : null, minAmountMinor: n(f.minAmountMinor), maxAmountMinor: n(f.maxAmountMinor), userFacingDescription: f.userFacingDescription, isSample: f.isSample, effectiveFrom: new Date(f.effectiveFrom || Date.now()).toISOString() } }), 'Tarife eklendi.')) fees.reload(); }}>
           <label htmlFor="tt">İşlem türü</label><select id="tt" value={f.transactionType} onChange={(e) => setF({ ...f, transactionType: e.target.value })}><option value="TOPUP">Kart yükleme</option><option value="BILL_PAYMENT">Fatura ödeme</option></select>
-          <label htmlFor="ft">Hizmet bedeli türü</label><select id="ft" value={f.feeType} onChange={(e) => setF({ ...f, feeType: e.target.value })}><option value="NONE">Yok</option><option value="FIXED">Sabit</option><option value="PERCENT">Oransal</option><option value="FIXED_PLUS_PERCENT">Sabit + oransal</option></select>
-          {[['fixedFeeMinor', 'Sabit ücret (kuruş)'], ['percentBps', 'Oransal ücret (baz puan, 100 = %1)'], ['minFeeMinor', 'Asgari ücret (kuruş)'], ['maxFeeMinor', 'Azami ücret (kuruş, boş = yok)'], ['minAmountMinor', 'Asgari işlem tutarı (kuruş)'], ['maxAmountMinor', 'Azami işlem tutarı (kuruş)'], ['userFacingDescription', 'Kullanıcıya gösterilecek açıklama']].map(([k, l]) => (
+          {[['minAmountMinor', 'Asgari işlem tutarı (kuruş)'], ['maxAmountMinor', 'Azami işlem tutarı (kuruş)'], ['userFacingDescription', 'Kullanıcıya gösterilecek açıklama']].map(([k, l]) => (
             <div key={k}><label htmlFor={k}>{l}</label><input id={k} value={(f as any)[k]} onChange={(e) => setF({ ...f, [k!]: e.target.value })} /></div>
           ))}
           <label htmlFor="ef">Yürürlük tarihi</label><input id="ef" type="datetime-local" value={f.effectiveFrom} onChange={(e) => setF({ ...f, effectiveFrom: e.target.value })} />

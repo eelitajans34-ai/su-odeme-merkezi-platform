@@ -22,6 +22,7 @@ import { sandboxRoutes } from './routes/sandbox.js';
 import { paymentServiceRoutes } from './routes/admin/payment-service.js';
 import { utilityRoutes } from './routes/admin/utility.js';
 import { adminUserOpsRoutes } from './routes/admin/users-ops.js';
+import { membershipRoutes } from './routes/membership.js';
 
 export function createDeps(config: AppConfig, db: Db = createPool(config.DATABASE_URL)): Deps {
   const secrets = new SecretStore(Buffer.from(config.SECRETS_ENCRYPTION_KEY, 'base64'));
@@ -99,6 +100,7 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   await app.register(async (s) => paymentServiceRoutes(s, { deps, guards }));
   await app.register(async (s) => utilityRoutes(s, { deps, guards }));
   await app.register(async (s) => adminUserOpsRoutes(s, { deps, guards }));
+  await app.register(async (s) => membershipRoutes(s, { deps, guards }));
 
   if (config.WEB_DIST_DIR) registerWebStatic(app, config.WEB_DIST_DIR);
   return app;

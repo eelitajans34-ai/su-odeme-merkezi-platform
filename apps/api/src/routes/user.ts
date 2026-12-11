@@ -10,6 +10,7 @@ import { addCard, addSubscription, addSubscriptionFromQr, getOwnedSubscription, 
 import { createTopup, getTopup, listTopups, refreshPaymentStatus, topupQuote } from '../services/topups.js';
 import { quote } from '../services/payments.js';
 import { paymentMethodOptions } from '../services/payment-methods.js';
+import { assertMembership } from '../services/membership.js';
 
 type Guards = ReturnType<typeof makeGuards>;
 
@@ -21,6 +22,15 @@ const idem = (req: any) => {
 
 export async function userRoutes(app: FastifyInstance, { deps, guards }: { deps: Deps; guards: Guards }) {
   const authed = { preHandler: guards.requireAuth() };
+  // Ücretli üyelik: süresi dolan kullanıcı yeni abonelik/kart ekleyemez, yükleme veya ödeme başlatamaz.
+  // Geçmiş işlemler, makbuzlar, destek ve profil üyelik olmadan da görüntülenebilir.
+  const requireAuth = guards.requireAuth();
+  const member = {
+    preHandler: async (req: any, reply: any) => {
+      await requireAuth(req, reply);
+      await assertMembership(deps, { userId: req.auth!.userId, isStaff: req.auth!.isStaff });
+    },
+  };
   const db = deps.db;
 
   // Su idareleri ve entegrasyon durumu (gerçeğe uygun etiketlerle)
@@ -52,11 +62,11 @@ export async function userRoutes(app: FastifyInstance, { deps, guards }: { deps:
     const { id } = parse(z.object({ id: z.uuid() }), req.params);
     return presentSubscription(await getOwnedSubscription(deps, req.auth!.userId, id));
   });
-  app.post('/api/subscriptions', authed, async (req) => {
+  app.post('/api/subscriptions', member, async (req) => {
     const body = parse(z.object({ utilityId: z.uuid(), subscriberNo: z.string().max(24), nickname: z.string().max(60).optional() }).strict(), req.body);
     return addSubscription(deps, actorOf(req), { ...body, source: 'MANUAL' });
   });
-  app.post('/api/subscriptions/qr', authed, async (req) => {
+  app.post('/api/subscriptions/qr', member, async (req) => {
     const { payload } = parse(z.object({ payload: z.string().min(4).max(500) }).strict(), req.body);
     return addSubscriptionFromQr(deps, actorOf(req), payload);
   });
@@ -68,18 +78,18 @@ export async function userRoutes(app: FastifyInstance, { deps, guards }: { deps:
 
   // Su kartları
   app.get('/api/cards', authed, async (req) => listCards(deps, req.auth!.userId));
-  app.post('/api/subscriptions/:id/cards', authed, async (req) => {
+  app.post('/api/subscriptions/:id/cards', member, async (req) => {
     const { id } = parse(z.object({ id: z.uuid() }), req.params);
     const body = parse(z.object({ cardSerial: z.string().max(32), nickname: z.string().max(60).optional() }).strict(), req.body);
     return addCard(deps, actorOf(req), id, body);
   });
 
   // Kart yükleme
-  app.post('/api/topups/quote', authed, async (req) => {
+  app.post('/api/topups/quote', member, async (req) => {
     const body = parse(z.object({ waterCardId: z.uuid(), amountMinor: z.number().int().positive() }).strict(), req.body);
     return topupQuote(deps, actorOf(req), body.waterCardId, body.amountMinor);
   });
-  app.post('/api/topups', authed, async (req) => {
+  app.post('/api/topups', member, async (req) => {
     // Tutar ve kart dışındaki hiçbir alan (durum, ücret, "ödendi" vb.) istemciden kabul edilmez
     const body = parse(z.object({ waterCardId: z.uuid(), amountMinor: z.number().int().positive() }).strict(), req.body);
     return createTopup(deps, actorOf(req), { ...body, idempotencyKey: idem(req) });
@@ -96,11 +106,11 @@ export async function userRoutes(app: FastifyInstance, { deps, guards }: { deps:
   });
 
   // Fatura sorgulama ve ödeme
-  app.post('/api/bill-payments/inquiries', authed, async (req) => {
+  app.post('/api/bill-payments/inquiries', member, async (req) => {
     const body = parse(z.object({ subscriptionId: z.uuid() }).strict(), req.body);
     return inquireBills(deps, actorOf(req), { subscriptionId: body.subscriptionId, idempotencyKey: idem(req) });
   });
-  app.post('/api/bill-payments/:id/quote', authed, async (req) => {
+  app.post('/api/bill-payments/:id/quote', member, async (req) => {
     const { id } = parse(z.object({ id: z.uuid() }), req.params);
     const { billIds } = parse(z.object({ billIds: z.array(z.string().max(64)).min(1).max(24) }).strict(), req.body);
     const t = await getBillPayment(deps, req.auth!.userId, id);
@@ -108,13 +118,13 @@ export async function userRoutes(app: FastifyInstance, { deps, guards }: { deps:
     if (!amount) throw badRequest('Seçilen fatura bulunamadı.');
     return quote(deps, 'BILL_PAYMENT', amount, req.auth!.userId);
   });
-  app.post('/api/bill-payments/:id/pay', authed, async (req) => {
+  app.post('/api/bill-payments/:id/pay', member, async (req) => {
     const { id } = parse(z.object({ id: z.uuid() }), req.params);
     const { billIds, paymentMethod } = parse(z.object({ billIds: z.array(z.string().max(64)).min(1).max(24), paymentMethod: z.enum(['HOSTED_CARD', 'QR', 'NFC']).default('HOSTED_CARD') }).strict(), req.body);
     return payBills(deps, actorOf(req), id, billIds, paymentMethod, req.auth!.clientType);
   });
   // Ödeme yöntemleri ve gerçek durumları (Kurulum bekleniyor / Test modu / yalnızca mobil)
-  app.get('/api/payment-methods', authed, async (req) => {
+  app.get('/api/payment-methods', member, async (req) => {
     const q = parse(z.object({ kind: z.enum(['TOPUP', 'BILL_PAYMENT']), subscriptionId: z.uuid().optional() }).strict(), req.query);
     const utilityId = q.subscriptionId ? (await getOwnedSubscription(deps, req.auth!.userId, q.subscriptionId)).utility_id : null;
     return paymentMethodOptions(deps, db, q.kind, utilityId, req.auth!.clientType);

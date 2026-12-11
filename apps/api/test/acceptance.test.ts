@@ -214,7 +214,7 @@ describe('13.8 Webhook imzası geçersizse olay reddedilir', () => {
     const ref = decodeURIComponent(r.json().checkoutUrl.split('/').pop());
     const rt = await t.deps.integrations.paymentRuntime(t.deps.db);
     const good = t.deps.registry.sandboxPayment.simulateOutcome(rt.ctx, ref, 'SUCCEEDED');
-    const tampered = good.body.replace('"amountMinor":5150', '"amountMinor":1');
+    const tampered = good.body.replace('"amountMinor":5000', '"amountMinor":1');
     const bad1 = await t.app.inject({ method: 'POST', url: '/api/webhooks/payment/sandbox', headers: good.headers, payload: tampered });
     expect(bad1.statusCode).toBe(401);
     const bad2 = await t.app.inject({ method: 'POST', url: '/api/webhooks/payment/sandbox', headers: { 'content-type': 'application/json' }, payload: good.body });

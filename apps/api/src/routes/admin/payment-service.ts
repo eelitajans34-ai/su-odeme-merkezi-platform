@@ -84,18 +84,29 @@ export async function paymentServiceRoutes(app: FastifyInstance, { deps, guards 
     const { rows } = await db.query('SELECT p.*, (s.active_provider_id = p.id) AS is_active_provider FROM payment_providers p CROSS JOIN payment_service_state s ORDER BY p.created_at');
     const out = [];
     for (const p of rows) {
-      out.push({ id: p.id, code: p.code, displayName: p.display_name, adapterCode: p.adapter_code, supportedMethods: deps.registry.getPayment(p.adapter_code).supportedMethods, isActive: p.is_active_provider, test: await configView(p.id, 'TEST'), live: await configView(p.id, 'LIVE') });
+      out.push({ id: p.id, code: p.code, displayName: p.display_name, adapterCode: p.adapter_code, merchantUtilityId: p.merchant_utility_id, supportedMethods: deps.registry.getPayment(p.adapter_code).supportedMethods, isActive: p.is_active_provider, test: await configView(p.id, 'TEST'), live: await configView(p.id, 'LIVE') });
     }
-    return { providers: out, availableAdapters: deps.registry.availablePaymentAdapters() };
+    const utilities = (await db.query('SELECT id, code, full_name FROM water_utilities ORDER BY full_name')).rows;
+    return { providers: out, availableAdapters: deps.registry.availablePaymentAdapters(), utilities };
+  });
+
+  // Tahsilat hesabının sahibi: ödemeler doğrudan bu su idaresinin sanal POS'una/hesabına gider
+  app.put(`${P}/providers/:id/merchant-utility`, manage, async (req) => {
+    const { id } = parse(z.object({ id: z.uuid() }), req.params);
+    const { merchantUtilityId } = parse(z.object({ merchantUtilityId: z.uuid().nullable() }).strict(), req.body);
+    const r = await db.query('UPDATE payment_providers SET merchant_utility_id = $2, updated_at = now() WHERE id = $1', [id, merchantUtilityId]);
+    if (!r.rowCount) throw notFound();
+    await audit(db, { actorUserId: req.auth!.userId, actorType: 'ADMIN', action: 'payment_provider.merchant_utility', targetType: 'payment_provider', targetId: id, ip: req.ip, details: { merchantUtilityId } });
+    return { ok: true };
   });
 
   app.post(`${P}/providers`, manage, async (req) => {
-    const body = parse(z.object({ code: z.string().regex(/^[a-z0-9-]{2,30}$/), displayName: z.string().trim().min(2).max(100), adapterCode: z.string().max(40) }).strict(), req.body);
+    const body = parse(z.object({ code: z.string().regex(/^[a-z0-9-]{2,30}$/), displayName: z.string().trim().min(2).max(100), adapterCode: z.string().max(40), merchantUtilityId: z.uuid().nullable().optional() }).strict(), req.body);
     if (!deps.registry.availablePaymentAdapters().some((a) => a.code === body.adapterCode)) {
       throw badRequest('Bu adaptör kayıtlı değil. Gerçek sağlayıcı adaptörü, sağlayıcının resmî dokümanıyla geliştirilmelidir.', 'UNKNOWN_ADAPTER');
     }
     try {
-      const { rows } = await db.query('INSERT INTO payment_providers (code, display_name, adapter_code) VALUES ($1,$2,$3) RETURNING id', [body.code, body.displayName, body.adapterCode]);
+      const { rows } = await db.query('INSERT INTO payment_providers (code, display_name, adapter_code, merchant_utility_id) VALUES ($1,$2,$3,$4) RETURNING id', [body.code, body.displayName, body.adapterCode, body.merchantUtilityId ?? null]);
       await audit(db, { actorUserId: req.auth!.userId, actorType: 'ADMIN', action: 'payment_provider.create', targetType: 'payment_provider', targetId: rows[0].id, ip: req.ip, details: body });
       return { id: rows[0].id };
     } catch (e: any) {
@@ -282,6 +293,9 @@ export async function paymentServiceRoutes(app: FastifyInstance, { deps, guards 
       }).strict(),
       req.body,
     );
+    if (b.feeType !== 'NONE' || b.fixedFeeMinor || b.percentBps || b.minFeeMinor || b.maxFeeMinor) {
+      throw badRequest('Doğrudan tahsilat modelinde hizmet bedeli veya komisyon alınmaz; tarife yalnızca işlem tutarı sınırlarını belirler (ücret türü: Yok).', 'COMMISSION_NOT_ALLOWED');
+    }
     if (!b.isSample) {
       const state = await deps.integrations.mode(db);
       const c = state.activeProviderId ? (await db.query('SELECT contract_number FROM payment_provider_contracts WHERE provider_id = $1', [state.activeProviderId])).rows[0] : null;

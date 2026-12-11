@@ -3,7 +3,7 @@ import { withTransaction } from '../db.js';
 import { publicRef } from '../lib/crypto.js';
 import { badRequest } from '../lib/errors.js';
 import { transition, type SourceType, TABLE } from './state-machine.js';
-import { activeFeeSchedule, computeFee, type FeeQuote } from './fees.js';
+import { activeFeeSchedule, type FeeQuote } from './fees.js';
 import type { PaymentMethod } from '../integrations/payment/types.js';
 
 /** Sunucu tarafı ücret teklifi ve limit kontrolü. Tutarlar istemciden yalnızca "istenen yükleme tutarı" olarak alınır. */
@@ -18,7 +18,9 @@ export async function quote(deps: Deps, type: 'TOPUP' | 'BILL_PAYMENT', amountMi
   if (amountMinor < minAmount || amountMinor > maxAmount) {
     throw badRequest(`Tutar ${fmt(minAmount)} ile ${fmt(maxAmount)} arasında olmalıdır.`, 'AMOUNT_OUT_OF_RANGE', { minAmountMinor: minAmount, maxAmountMinor: maxAmount });
   }
-  const feeMinor = computeFee(amountMinor, schedule);
+  // Doğrudan tahsilat modeli: ödemenin tamamı su idaresine gider, platform hizmet bedeli/komisyon almaz.
+  // Platformun geliri yalnızca uygulama üyeliğidir (bkz. services/membership.ts).
+  const feeMinor = 0;
   const totalMinor = amountMinor + feeMinor;
   const dailyLimit = runtime.config?.daily_user_limit_minor ?? 1_000_000;
   const used = await db.query(
@@ -36,10 +38,8 @@ export async function quote(deps: Deps, type: 'TOPUP' | 'BILL_PAYMENT', amountMi
     totalMinor,
     currency,
     feeScheduleId: schedule?.id ?? null,
-    feeDescription: schedule
-      ? schedule.user_facing_description + (schedule.is_sample ? ' (ÖRNEK/TEST TARİFE — sözleşmeye dayalı değildir)' : '')
-      : 'Hizmet bedeli tanımlanmadı (TEST). Canlı kullanımda sözleşmeye dayalı tarife zorunludur.',
-    isSampleTariff: !schedule || schedule.is_sample,
+    feeDescription: 'Hizmet bedeli yok — ödemenin tamamı doğrudan su idaresine aktarılır.',
+    isSampleTariff: !!schedule?.is_sample,
     minAmountMinor: minAmount,
     maxAmountMinor: maxAmount,
   };

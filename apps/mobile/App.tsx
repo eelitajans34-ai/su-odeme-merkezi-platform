@@ -7,6 +7,7 @@ import { api, getToken } from './src/api';
 import { BillsScreen, QrPaymentScreen } from './src/screens/Bills';
 import { HomeScreen } from './src/screens/Home';
 import { LoginScreen } from './src/screens/Login';
+import { MembershipScreen } from './src/screens/Membership';
 import { NotificationsScreen } from './src/screens/Notifications';
 import { SubscriptionsScreen } from './src/screens/Subscriptions';
 import { TopupScreen } from './src/screens/Topup';
@@ -43,6 +44,7 @@ export default function App() {
               <Stack.Screen name="Home" options={{ title: 'Su Ödeme Merkezi' }}>
                 {(p) => <HomeScreen {...p} onSignedOut={() => setState('signedOut')} />}
               </Stack.Screen>
+              <Stack.Screen name="Membership" component={MembershipScreen} options={{ title: 'Üyeliğim' }} />
               <Stack.Screen name="Subscriptions" component={SubscriptionsScreen} options={{ title: 'Aboneliklerim' }} />
               <Stack.Screen name="Topup" component={TopupScreen} options={{ title: 'Kart yükle' }} />
               <Stack.Screen name="Bills" component={BillsScreen} options={{ title: 'Fatura öde' }} />

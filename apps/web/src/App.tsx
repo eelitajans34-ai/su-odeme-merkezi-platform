@@ -7,6 +7,8 @@ import { Bills, Cards, History, Notifications, ReceiptView, Receipts, Security, 
 import { AdminAlerts, AdminAudit, AdminGoLive, AdminLegal, AdminOverview, AdminSupport, AdminSystem, AdminUsers } from './pages/admin/AdminPages';
 import { PaymentService } from './pages/admin/PaymentService';
 import { UtilityIntegration } from './pages/admin/Utility';
+import { MembershipAdmin } from './pages/admin/Membership';
+import { Membership, MembershipBanner } from './pages/membership';
 
 function ModeBanner() {
   const s = useLoad<any>('/api/platform/status');
@@ -24,6 +26,7 @@ function Header() {
       <nav className="main" aria-label="Ana menü">
         {me ? (
           <>
+            <NavLink to="/uyelik">Üyeliğim</NavLink>
             <NavLink to="/kart-yukle">Kart yükle</NavLink>
             <NavLink to="/fatura">Fatura öde</NavLink>
             <NavLink to="/aboneliklerim">Aboneliklerim</NavLink>
@@ -72,6 +75,7 @@ function AdminShell({ children }: { children: ReactNode }) {
     <div className="admin-shell">
       <nav aria-label="Yönetim menüsü">
         <NavLink to="/yonetim" end>Genel bakış</NavLink>
+        <NavLink to="/yonetim/uyelik">Üyelik ve Paketler</NavLink>
         <NavLink to="/yonetim/odeme-hizmeti">Güvenli Ödeme Hizmeti</NavLink>
         <NavLink to="/yonetim/su-idaresi">Su İdaresi Entegrasyonu</NavLink>
         <NavLink to="/yonetim/kullanicilar">Kullanıcılar ve roller</NavLink>
@@ -97,10 +101,12 @@ export default function App() {
         <a className="skip" href="#icerik">İçeriğe geç</a>
         <ModeBanner />
         <Header />
+        <MembershipBanner />
         <Routes>
           <Route path="/yonetim/*" element={
             <Routes>
               <Route index element={admin(<AdminOverview />)} />
+              <Route path="uyelik" element={admin(<MembershipAdmin />)} />
               <Route path="odeme-hizmeti" element={admin(<PaymentService />)} />
               <Route path="su-idaresi" element={admin(<UtilityIntegration />)} />
               <Route path="kullanicilar" element={admin(<AdminUsers />)} />
@@ -123,6 +129,7 @@ export default function App() {
                 <Route path="/parola-sifirla" element={<TokenAction kind="reset" />} />
                 <Route path="/yonetici-daveti" element={<TokenAction kind="invite" />} />
                 <Route path="/yasal/:docType" element={<Legal />} />
+                <Route path="/uyelik" element={authed(<Membership />)} />
                 <Route path="/aboneliklerim" element={authed(<Subscriptions />)} />
                 <Route path="/kartlarim" element={authed(<Cards />)} />
                 <Route path="/kart-yukle" element={authed(<Topup />)} />

@@ -16,7 +16,7 @@ export interface SecretMeta {
   expiresAt: string | null;
 }
 
-const REF_PATTERN = /^(payment|utility|notification)\/(test|live)\/[a-z0-9-]{2,40}$/;
+const REF_PATTERN = /^(payment|utility|notification|billing)\/(test|live)\/[a-z0-9-]{2,40}$/;
 
 /**
  * Gizli bilgi kasası.

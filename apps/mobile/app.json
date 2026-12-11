@@ -21,7 +21,8 @@
     "plugins": [
       ["expo-camera", { "cameraPermission": "Abonelik QR kodunu taramak için kamera erişimi gerekir.", "recordAudioAndroid": false }],
       "expo-secure-store",
-      "expo-notifications"
+      "expo-notifications",
+      "expo-iap"
     ],
     "extra": {
       "apiBaseUrl": "https://api.ornek-alan-adi.invalid"

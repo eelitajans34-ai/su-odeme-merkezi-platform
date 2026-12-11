@@ -7,6 +7,7 @@ export function ErrorBox({ error }: { error: unknown }) {
   return (
     <div className="alert err" role="alert">
       <div>{e.message ?? 'Bir hata oluştu.'}</div>
+      {e.code === 'MEMBERSHIP_REQUIRED' && <div><a href="/uyelik">Üyelik paketlerini görün</a></div>}
       {Array.isArray(e.details?.reasons) && (
         <ul>
           {e.details.reasons.map((r: string) => (

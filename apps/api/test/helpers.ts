@@ -60,7 +60,7 @@ export async function resetData(t: TestCtx) {
     };
   }
   await t.deps.db.query(`TRUNCATE users, water_utilities, payment_providers, secret_values, fee_schedules, reconciliation_runs, notifications,
-    audit_logs, webhook_events, connection_tests, backup_runs, transaction_status_history, legal_documents, data_processors, payment_transactions CASCADE`);
+    audit_logs, webhook_events, connection_tests, backup_runs, transaction_status_history, legal_documents, data_processors, payment_transactions, membership_plans, store_notifications CASCADE`);
   // TRUNCATE ... CASCADE yabancı anahtarla bağlı tekil tabloları da boşaltır; varsayılanlar yeniden yazılır
   await t.deps.db.query(`INSERT INTO payment_service_state (id, mode) VALUES (true, 'TEST') ON CONFLICT (id) DO UPDATE SET mode = 'TEST', active_provider_id = NULL, live_enabled_at = NULL`);
   await t.deps.db.query(`INSERT INTO notification_channels (channel, status) VALUES ('EMAIL','NOT_CONFIGURED'),('SMS','NOT_CONFIGURED'),('PUSH','NOT_CONFIGURED'),('IN_APP','ACTIVE') ON CONFLICT DO NOTHING`);
@@ -75,6 +75,16 @@ export async function resetData(t: TestCtx) {
   t.deps.registry.sandboxPayment.refunds.clear();
   t.deps.registry.sandboxPayment.nfcSessions.clear();
   t.deps.registry.sandboxUtility.submissions.clear();
+  t.deps.registry.sandboxStore.purchases.clear();
+  await t.deps.db.query(`INSERT INTO store_billing_configs (store) VALUES ('GOOGLE_PLAY') ON CONFLICT DO NOTHING`);
+}
+
+/** Kullanıcıya geçerli üyelik tanımlar (ücretli üyelik modeli: üyeliği olmayan kullanıcı işlem başlatamaz). */
+export async function grantTestMembership(t: TestCtx, userId: string, days = 30) {
+  await t.deps.db.query(
+    `INSERT INTO user_memberships (user_id, source, status, starts_at, expires_at, note) VALUES ($1,'ADMIN_GRANT','ACTIVE',now() - interval '1 minute', now() + make_interval(days => $2),'test')`,
+    [userId, days],
+  );
 }
 
 /** Simülatör su idaresi + simülatör ödeme sağlayıcısı + örnek tarife (TEST). */
@@ -96,7 +106,7 @@ export async function seedSandbox(t: TestCtx) {
   );
   await db.query('UPDATE payment_service_state SET active_provider_id = $1', [p.id]);
   for (const type of ['TOPUP', 'BILL_PAYMENT']) {
-    await db.query(`INSERT INTO fee_schedules (transaction_type, fee_type, fixed_fee_minor, user_facing_description, is_sample, effective_from) VALUES ($1,'FIXED',150,'Örnek bedel',true, now() - interval '1 day')`, [type]);
+    await db.query(`INSERT INTO fee_schedules (transaction_type, fee_type, fixed_fee_minor, user_facing_description, is_sample, effective_from) VALUES ($1,'NONE',0,'Hizmet bedeli yok',true, now() - interval '1 day')`, [type]);
   }
   return { utilityId: u.id as string, providerId: p.id as string };
 }
@@ -148,6 +158,7 @@ export async function superAdmin(t: TestCtx, email = 'admin@test.invalid') {
 
 export async function userWithCard(t: TestCtx, email: string, subscriberNo = 'TEST-10001') {
   const id = await createUser(t, email);
+  await grantTestMembership(t, id);
   const s = await login(t, email, id);
   const utilityId = (await t.deps.db.query(`SELECT id FROM water_utilities WHERE code = 'TEST_SIM'`)).rows[0].id;
   const sub = await t.app.inject({ method: 'POST', url: '/api/subscriptions', headers: s.headers, payload: { utilityId, subscriberNo } });

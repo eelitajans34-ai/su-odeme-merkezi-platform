@@ -22,6 +22,7 @@ Süper yönetici: `.env` içinde `SUPER_ADMIN_EMAIL` tanımlayıp `npm run boots
 | Belge | İçerik |
 |---|---|
 | [docs/ANALIZ_RAPORU.md](docs/ANALIZ_RAPORU.md) | Kapsam, eksik bilgiler, riskler |
+| [docs/UYELIK_VE_DOGRUDAN_TAHSILAT.md](docs/UYELIK_VE_DOGRUDAN_TAHSILAT.md) | Ücretli üyelik (Google Play), doğrudan su idaresine tahsilat, süper yöneticinin dolduracağı alanlar |
 | [docs/MIMARI.md](docs/MIMARI.md) | Mimari, durum makineleri, dosya yapısı |
 | [docs/KURULUM.md](docs/KURULUM.md) | Kurulum, süper yönetici, sağlayıcı yapılandırması, dağıtım, yedekleme, geri alma, sorun giderme |
 | [docs/RENDER_KURULUM.md](docs/RENDER_KURULUM.md) | Render (Frankfurt) üzerinde adım adım kurulum, SMTP ve süper yönetici daveti |
